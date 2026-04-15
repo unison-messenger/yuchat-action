@@ -22,7 +22,7 @@ GitHub Action для отправки сообщений в [YuChat](https://yuc
 
 ```yaml
 - name: Send YuChat notification
-  uses: unison-messenger/gh-yuchat-action@main
+  uses: unison-messenger/yuchat-action@main
   with:
     token: ${{ secrets.YUCHAT_BOT_TOKEN }}
     workspace-id: ${{ secrets.YUCHAT_WORKSPACE_ID }}
@@ -34,7 +34,7 @@ GitHub Action для отправки сообщений в [YuChat](https://yuc
 
 ```yaml
 - name: Send direct message
-  uses: unison-messenger/gh-yuchat-action@main
+  uses: unison-messenger/yuchat-action@main
   with:
     token: ${{ secrets.YUCHAT_BOT_TOKEN }}
     workspace-id: ${{ secrets.YUCHAT_WORKSPACE_ID }}
@@ -46,7 +46,7 @@ GitHub Action для отправки сообщений в [YuChat](https://yuc
 
 ```yaml
 - name: Send report
-  uses: unison-messenger/gh-yuchat-action@main
+  uses: unison-messenger/yuchat-action@main
   with:
     token: ${{ secrets.YUCHAT_BOT_TOKEN }}
     workspace-id: ${{ secrets.YUCHAT_WORKSPACE_ID }}
@@ -62,7 +62,7 @@ GitHub Action для отправки сообщений в [YuChat](https://yuc
 ```yaml
 - name: Notify on failure
   if: failure()
-  uses: unison-messenger/gh-yuchat-action@main
+  uses: unison-messenger/yuchat-action@main
   with:
     token: ${{ secrets.YUCHAT_BOT_TOKEN }}
     workspace-id: ${{ secrets.YUCHAT_WORKSPACE_ID }}
@@ -78,7 +78,7 @@ GitHub Action для отправки сообщений в [YuChat](https://yuc
 ```yaml
 - name: Notify on failure
   if: failure()
-  uses: unison-messenger/gh-yuchat-action@main
+  uses: unison-messenger/yuchat-action@main
   with:
     api-url: ${{ vars.YUCHAT_API_URL }}
     token: ${{ secrets.YUCHAT_BOT_TOKEN }}
@@ -90,7 +90,7 @@ GitHub Action для отправки сообщений в [YuChat](https://yuc
 
 - name: Notify on success
   if: success()
-  uses: unison-messenger/gh-yuchat-action@main
+  uses: unison-messenger/yuchat-action@main
   with:
     api-url: ${{ vars.YUCHAT_API_URL }}
     token: ${{ secrets.YUCHAT_BOT_TOKEN }}
