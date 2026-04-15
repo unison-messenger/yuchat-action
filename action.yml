@@ -10,7 +10,7 @@ inputs:
   api-url:
     description: 'YuChat API base URL'
     required: false
-    default: 'https://api.yuchat.ru'
+    default: 'https://yuchat.ai'
   token:
     description: 'YuChat bot bearer token'
     required: true
@@ -18,11 +18,17 @@ inputs:
     description: 'Target workspace ID'
     required: true
   chat-id:
-    description: 'Target chat ID'
-    required: true
+    description: 'Target chat ID (either chat-id or member-id must be provided)'
+    required: false
+  member-id:
+    description: 'Membership ID of the recipient for direct messages (alternative to chat-id)'
+    required: false
   message:
     description: 'Message text (Markdown supported)'
     required: true
+  files:
+    description: 'Newline-separated list of file paths to attach'
+    required: false
 
 runs:
   using: 'composite'
@@ -34,34 +40,111 @@ runs:
         YUCHAT_TOKEN: ${{ inputs.token }}
         YUCHAT_WORKSPACE_ID: ${{ inputs.workspace-id }}
         YUCHAT_CHAT_ID: ${{ inputs.chat-id }}
+        YUCHAT_MEMBER_ID: ${{ inputs.member-id }}
         YUCHAT_MESSAGE: ${{ inputs.message }}
+        YUCHAT_FILES: ${{ inputs.files }}
       run: |
-        payload=$(jq -n \
-          --arg workspaceId "$YUCHAT_WORKSPACE_ID" \
-          --arg chatId "$YUCHAT_CHAT_ID" \
-          --arg text "$YUCHAT_MESSAGE" \
-          '{workspaceId: $workspaceId, chatId: $chatId, text: $text}')
+        yuchat_api() {
+          local endpoint="$1"
+          local payload="$2"
 
-        response=$(curl -s -w "\n%{http_code}" \
-          -X POST "${YUCHAT_API_URL}/public/v2/sendMessage" \
-          -H "Content-Type: application/json" \
-          -H "Accept: application/json" \
-          -H "Authorization: Bearer ${YUCHAT_TOKEN}" \
-          -d "$payload")
+          response=$(curl -s -w "\n%{http_code}" \
+            -X POST "${YUCHAT_API_URL}/public/v2/${endpoint}" \
+            -H "Content-Type: application/json" \
+            -H "Accept: application/json" \
+            -H "Authorization: Bearer ${YUCHAT_TOKEN}" \
+            -d "$payload")
 
-        http_code=$(echo "$response" | tail -1)
-        body=$(echo "$response" | sed '$d')
+          http_code=$(echo "$response" | tail -1)
+          body=$(echo "$response" | sed '$d')
 
-        if [ "$http_code" -eq 200 ]; then
-          message_id=$(echo "$body" | jq -r '.messageId')
-          echo "Message sent successfully (messageId: ${message_id})"
-        elif [ "$http_code" -eq 403 ]; then
-          echo "::error::Authentication failed: ${body}"
-          exit 1
-        elif [ "$http_code" -eq 429 ]; then
-          echo "::error::Rate limit exceeded: ${body}"
-          exit 1
-        else
-          echo "::error::Request failed with status ${http_code}: ${body}"
+          if [ "$http_code" -eq 200 ]; then
+            echo "$body"
+          elif [ "$http_code" -eq 403 ]; then
+            echo "::error::Authentication failed (${endpoint}): ${body}"
+            exit 1
+          elif [ "$http_code" -eq 429 ]; then
+            echo "::error::Rate limit exceeded (${endpoint}): ${body}"
+            exit 1
+          else
+            echo "::error::Request failed (${endpoint}) with status ${http_code}: ${body}"
+            exit 1
+          fi
+        }
+
+        upload_file() {
+          local file_path="$1"
+          local file_name
+          file_name=$(basename "$file_path")
+
+          if [ ! -f "$file_path" ]; then
+            echo "::error::File not found: ${file_path}"
+            exit 1
+          fi
+
+          # Get upload URL
+          payload=$(jq -n \
+            --arg workspaceId "$YUCHAT_WORKSPACE_ID" \
+            --arg accessChatId "$chat_id" \
+            --arg fileName "$file_name" \
+            '{workspaceId: $workspaceId, accessChatId: $accessChatId, fileName: $fileName}')
+
+          result=$(yuchat_api "getFileUploadUrl" "$payload")
+          local file_id upload_url
+          file_id=$(echo "$result" | jq -r '.fileId')
+          upload_url=$(echo "$result" | jq -r '.uploadUrl')
+
+          # Upload file content
+          upload_status=$(curl -s -w "%{http_code}" -o /dev/null \
+            -X PUT "$upload_url" \
+            --data-binary "@${file_path}")
+
+          if [ "$upload_status" -lt 200 ] || [ "$upload_status" -ge 300 ]; then
+            echo "::error::File upload failed for ${file_name} with status ${upload_status}"
+            exit 1
+          fi
+
+          echo "Uploaded file: ${file_name} (fileId: ${file_id})"
+          echo "$file_id"
+        }
+
+        # Resolve chat ID
+        chat_id="$YUCHAT_CHAT_ID"
+
+        if [ -n "$YUCHAT_MEMBER_ID" ] && [ -z "$chat_id" ]; then
+          payload=$(jq -n \
+            --arg workspaceId "$YUCHAT_WORKSPACE_ID" \
+            --arg participant "$YUCHAT_MEMBER_ID" \
+            '{workspaceId: $workspaceId, participant: $participant}')
+
+          result=$(yuchat_api "getOrCreatePersonalChat" "$payload")
+          chat_id=$(echo "$result" | jq -r '.chatId')
+          echo "Resolved personal chat (chatId: ${chat_id})"
+        fi
+
+        if [ -z "$chat_id" ]; then
+          echo "::error::Either chat-id or member-id must be provided"
           exit 1
         fi
+
+        # Upload files
+        file_ids="[]"
+        if [ -n "$YUCHAT_FILES" ]; then
+          while IFS= read -r file_path; do
+            [ -z "$file_path" ] && continue
+            file_id=$(upload_file "$file_path" | tail -1)
+            file_ids=$(echo "$file_ids" | jq --arg id "$file_id" '. + [$id]')
+          done <<< "$YUCHAT_FILES"
+        fi
+
+        # Send message
+        payload=$(jq -n \
+          --arg workspaceId "$YUCHAT_WORKSPACE_ID" \
+          --arg chatId "$chat_id" \
+          --arg text "$YUCHAT_MESSAGE" \
+          --argjson fileIds "$file_ids" \
+          '{workspaceId: $workspaceId, chatId: $chatId, text: $text, fileIds: $fileIds}')
+
+        result=$(yuchat_api "sendMessage" "$payload")
+        message_id=$(echo "$result" | jq -r '.messageId')
+        echo "Message sent successfully (messageId: ${message_id})"

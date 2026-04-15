@@ -6,15 +6,19 @@ GitHub Action для отправки сообщений в [YuChat](https://yuc
 
 | Параметр | Обязательный | Описание |
 |----------|:---:|----------|
-| `api-url` | нет | Базовый URL API YuChat. По умолчанию `https://api.yuchat.ru`. Для on-prem инсталляций укажите свой URL. |
+| `api-url` | нет | Базовый URL API YuChat. По умолчанию `https://yuchat.ai`. Для on-prem инсталляций укажите свой URL. |
 | `token` | да | Bearer-токен бота YuChat |
 | `workspace-id` | да | ID воркспейса |
-| `chat-id` | да | ID чата-получателя |
+| `chat-id` | * | ID чата-получателя |
+| `member-id` | * | Membership ID получателя для личных сообщений (альтернатива `chat-id`) |
 | `message` | да | Текст сообщения (поддерживается Markdown) |
+| `files` | нет | Пути к файлам для прикрепления (каждый путь на новой строке) |
+
+> \* Необходимо указать либо `chat-id`, либо `member-id`. При использовании `member-id` action автоматически создаст или найдёт личный чат с указанным участником.
 
 ## Использование
 
-### Базовый пример
+### Отправка в чат
 
 ```yaml
 - name: Send YuChat notification
@@ -24,6 +28,33 @@ GitHub Action для отправки сообщений в [YuChat](https://yuc
     workspace-id: ${{ secrets.YUCHAT_WORKSPACE_ID }}
     chat-id: ${{ secrets.YUCHAT_CHAT_ID }}
     message: 'Hello from GitHub Actions!'
+```
+
+### Личное сообщение по member-id
+
+```yaml
+- name: Send direct message
+  uses: unison-messenger/gh-yuchat-action@main
+  with:
+    token: ${{ secrets.YUCHAT_BOT_TOKEN }}
+    workspace-id: ${{ secrets.YUCHAT_WORKSPACE_ID }}
+    member-id: ${{ env.RECIPIENT_MEMBER_ID }}
+    message: 'Build completed for your PR'
+```
+
+### Сообщение с файлами
+
+```yaml
+- name: Send report
+  uses: unison-messenger/gh-yuchat-action@main
+  with:
+    token: ${{ secrets.YUCHAT_BOT_TOKEN }}
+    workspace-id: ${{ secrets.YUCHAT_WORKSPACE_ID }}
+    chat-id: ${{ secrets.YUCHAT_CHAT_ID }}
+    message: 'Test report attached'
+    files: |
+      build/reports/tests/index.html
+      build/reports/detekt/detekt.html
 ```
 
 ### Уведомление о неудачном билде
