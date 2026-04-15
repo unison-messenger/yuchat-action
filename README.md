@@ -6,7 +6,7 @@ GitHub Action для отправки сообщений в [YuChat](https://yuc
 
 | Параметр | Обязательный | Описание |
 |----------|:---:|----------|
-| `api-url` | да | Базовый URL API YuChat (например `https://api.yuchat.ru`). Для on-prem инсталляций укажите свой URL. |
+| `api-url` | нет | Базовый URL API YuChat. По умолчанию `https://api.yuchat.ru`. Для on-prem инсталляций укажите свой URL. |
 | `token` | да | Bearer-токен бота YuChat |
 | `workspace-id` | да | ID воркспейса |
 | `chat-id` | да | ID чата-получателя |
@@ -20,7 +20,6 @@ GitHub Action для отправки сообщений в [YuChat](https://yuc
 - name: Send YuChat notification
   uses: unison-messenger/gh-yuchat-action@main
   with:
-    api-url: https://api.yuchat.ru
     token: ${{ secrets.YUCHAT_BOT_TOKEN }}
     workspace-id: ${{ secrets.YUCHAT_WORKSPACE_ID }}
     chat-id: ${{ secrets.YUCHAT_CHAT_ID }}
@@ -34,7 +33,6 @@ GitHub Action для отправки сообщений в [YuChat](https://yuc
   if: failure()
   uses: unison-messenger/gh-yuchat-action@main
   with:
-    api-url: https://api.yuchat.ru
     token: ${{ secrets.YUCHAT_BOT_TOKEN }}
     workspace-id: ${{ secrets.YUCHAT_WORKSPACE_ID }}
     chat-id: ${{ secrets.YUCHAT_CHAT_ID }}

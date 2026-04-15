@@ -8,8 +8,9 @@ branding:
 
 inputs:
   api-url:
-    description: 'YuChat API base URL (e.g. https://api.yuchat.ru)'
-    required: true
+    description: 'YuChat API base URL'
+    required: false
+    default: 'https://api.yuchat.ru'
   token:
     description: 'YuChat bot bearer token'
     required: true
