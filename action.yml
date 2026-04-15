@@ -1,0 +1,66 @@
+name: 'YuChat Notify'
+description: 'Send a message to a YuChat chat'
+author: 'YuChat'
+
+branding:
+  icon: 'message-circle'
+  color: 'blue'
+
+inputs:
+  api-url:
+    description: 'YuChat API base URL (e.g. https://api.yuchat.ru)'
+    required: true
+  token:
+    description: 'YuChat bot bearer token'
+    required: true
+  workspace-id:
+    description: 'Target workspace ID'
+    required: true
+  chat-id:
+    description: 'Target chat ID'
+    required: true
+  message:
+    description: 'Message text (Markdown supported)'
+    required: true
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Send YuChat message
+      shell: bash
+      env:
+        YUCHAT_API_URL: ${{ inputs.api-url }}
+        YUCHAT_TOKEN: ${{ inputs.token }}
+        YUCHAT_WORKSPACE_ID: ${{ inputs.workspace-id }}
+        YUCHAT_CHAT_ID: ${{ inputs.chat-id }}
+        YUCHAT_MESSAGE: ${{ inputs.message }}
+      run: |
+        payload=$(jq -n \
+          --arg workspaceId "$YUCHAT_WORKSPACE_ID" \
+          --arg chatId "$YUCHAT_CHAT_ID" \
+          --arg text "$YUCHAT_MESSAGE" \
+          '{workspaceId: $workspaceId, chatId: $chatId, text: $text}')
+
+        response=$(curl -s -w "\n%{http_code}" \
+          -X POST "${YUCHAT_API_URL}/public/v2/sendMessage" \
+          -H "Content-Type: application/json" \
+          -H "Accept: application/json" \
+          -H "Authorization: Bearer ${YUCHAT_TOKEN}" \
+          -d "$payload")
+
+        http_code=$(echo "$response" | tail -1)
+        body=$(echo "$response" | sed '$d')
+
+        if [ "$http_code" -eq 200 ]; then
+          message_id=$(echo "$body" | jq -r '.messageId')
+          echo "Message sent successfully (messageId: ${message_id})"
+        elif [ "$http_code" -eq 403 ]; then
+          echo "::error::Authentication failed: ${body}"
+          exit 1
+        elif [ "$http_code" -eq 429 ]; then
+          echo "::error::Rate limit exceeded: ${body}"
+          exit 1
+        else
+          echo "::error::Request failed with status ${http_code}: ${body}"
+          exit 1
+        fi
