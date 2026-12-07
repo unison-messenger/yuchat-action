@@ -1,0 +1,80 @@
+name: Test
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  unit:
+    name: Unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - run: npm test
+
+  # The action itself, started by the runner from action.yml: on the machine, and in an image with no node, python or
+  # curl of its own, where the runner brings node along.
+  action:
+    name: Action (${{ matrix.image || 'no container' }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ['', 'debian:trixie-slim']
+    container: ${{ matrix.image }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Start a fake YuChat
+        run: |
+          node=$(command -v node || echo /__e/node24/bin/node)
+          "$node" test/fake-yuchat.js 8765 > requests.log 2>&1 &
+          for _ in {1..50}; do
+            (: < /dev/tcp/127.0.0.1/8765) 2>/dev/null && exit 0
+            sleep 0.2
+          done
+          cat requests.log
+          exit 1
+
+      - name: Send a message with a file
+        uses: ./
+        with:
+          api-url: http://127.0.0.1:8765
+          token: bot-token
+          workspace-id: workspace
+          member-id: member
+          message: |
+            **Hello**
+            from the runner
+          files: |
+            README.md
+
+      - name: Send with a wrong token
+        id: refused
+        continue-on-error: true
+        uses: ./
+        with:
+          api-url: http://127.0.0.1:8765
+          token: wrong
+          workspace-id: workspace
+          chat-id: w:chat
+          message: Never sent
+
+      - name: Check what YuChat got
+        env:
+          REFUSED: ${{ steps.refused.outcome }}
+        run: |
+          cat requests.log
+          grep -qF 'sendMessage {"workspaceId":"workspace","chatId":"p:personal","text":"**Hello**\nfrom the runner\n","fileIds":["file-1"]}' requests.log
+          grep -qF 'upload # YuChat Notify GitHub Action' requests.log
+          [ "$REFUSED" = failure ]
