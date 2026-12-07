@@ -44,42 +44,47 @@ runs:
         YUCHAT_MESSAGE: ${{ inputs.message }}
         YUCHAT_FILES: ${{ inputs.files }}
       run: |
+        # The functions below return their result on stdout and are called as $(...), so whatever is meant for the
+        # log goes to stderr: the runner reads ::error:: from there too. Bash drops -e inside $(...), so each
+        # of them sets it again.
+        fail() {
+          # An annotation is one line: the runner turns these escapes back into the characters.
+          local text="${1//'%'/%25}"
+          text="${text//$'\r'/%0D}"
+          text="${text//$'\n'/%0A}"
+          echo "::error::${text}" >&2
+          exit 1
+        }
+
         yuchat_api() {
+          set -e
           local endpoint="$1"
           local payload="$2"
 
-          response=$(curl -s -w "\n%{http_code}" \
+          response=$(curl -sS -w "\n%{http_code}" \
             -X POST "${YUCHAT_API_URL}/public/v2/${endpoint}" \
             -H "Content-Type: application/json" \
             -H "Accept: application/json" \
             -H "Authorization: Bearer ${YUCHAT_TOKEN}" \
-            -d "$payload")
+            -d "$payload") || fail "No complete answer from ${YUCHAT_API_URL} (${endpoint}): curl exit code $?, its message is in the log"
 
           http_code=$(echo "$response" | tail -1)
           body=$(echo "$response" | sed '$d')
 
-          if [ "$http_code" -eq 200 ]; then
-            echo "$body"
-          elif [ "$http_code" -eq 403 ]; then
-            echo "::error::Authentication failed (${endpoint}): ${body}"
-            exit 1
-          elif [ "$http_code" -eq 429 ]; then
-            echo "::error::Rate limit exceeded (${endpoint}): ${body}"
-            exit 1
-          else
-            echo "::error::Request failed (${endpoint}) with status ${http_code}: ${body}"
-            exit 1
+          if [ "$http_code" -ne 200 ]; then
+            fail "Request failed (${endpoint}) with status ${http_code}: ${body:-empty body}"
           fi
+          echo "$body"
         }
 
         upload_file() {
+          set -e
           local file_path="$1"
           local file_name
           file_name=$(basename "$file_path")
 
           if [ ! -f "$file_path" ]; then
-            echo "::error::File not found: ${file_path}"
-            exit 1
+            fail "File not found: ${file_path}"
           fi
 
           # Get upload URL
@@ -95,16 +100,15 @@ runs:
           upload_url=$(echo "$result" | jq -r '.uploadUrl')
 
           # Upload file content
-          upload_status=$(curl -s -w "%{http_code}" -o /dev/null \
+          upload_status=$(curl -sS -w "%{http_code}" -o /dev/null \
             -X PUT "$upload_url" \
-            --data-binary "@${file_path}")
+            --data-binary "@${file_path}") || fail "File upload failed for ${file_name}: curl exit code $?, its message is in the log"
 
           if [ "$upload_status" -lt 200 ] || [ "$upload_status" -ge 300 ]; then
-            echo "::error::File upload failed for ${file_name} with status ${upload_status}"
-            exit 1
+            fail "File upload failed for ${file_name} with status ${upload_status}"
           fi
 
-          echo "Uploaded file: ${file_name} (fileId: ${file_id})"
+          echo "Uploaded file: ${file_name} (fileId: ${file_id})" >&2
           echo "$file_id"
         }
 
@@ -123,8 +127,7 @@ runs:
         fi
 
         if [ -z "$chat_id" ]; then
-          echo "::error::Either chat-id or member-id must be provided"
-          exit 1
+          fail "Either chat-id or member-id must be provided"
         fi
 
         # Upload files
@@ -132,7 +135,7 @@ runs:
         if [ -n "$YUCHAT_FILES" ]; then
           while IFS= read -r file_path; do
             [ -z "$file_path" ] && continue
-            file_id=$(upload_file "$file_path" | tail -1)
+            file_id=$(upload_file "$file_path")
             file_ids=$(echo "$file_ids" | jq --arg id "$file_id" '. + [$id]')
           done <<< "$YUCHAT_FILES"
         fi
